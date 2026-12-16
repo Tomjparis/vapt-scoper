@@ -24,6 +24,7 @@ data for a human tester, not a verdict.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import secrets
@@ -52,6 +53,15 @@ SAFE_STATUS = (401, 403, 404, 405, 501)
 
 class VulnScanError(Exception):
     pass
+
+
+SEVERITIES = ("critical", "high", "medium", "low", "info")
+# confidence is kept separate from severity, the way a merge target's own
+# findings pipeline keeps AI/low-confidence items out of severity scoring:
+#   confirmed - the behaviour itself was observed (e.g. a 200 with no cookie)
+#   candidate - a signal that needs a human/tool to confirm impact
+#   lead      - pattern-only, no active request made for it
+CONFIDENCES = ("confirmed", "candidate", "lead")
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -184,12 +194,14 @@ def _idor_leads(db, app_id: str) -> list[dict]:
     for (method, origin, tmpl), ids in by_template.items():
         if len(ids) >= 2:
             sample = sorted(ids)[:5]
-            leads.append({"severity": "low", "title": "multiple record IDs reachable under one endpoint",
+            leads.append({"severity": "low", "confidence": "lead",
+                         "title": "multiple record IDs reachable under one endpoint",
                          "detail": f"{method} {origin}{tmpl} answered for {len(ids)} different IDs during"
                                    f" the crawl, including {', '.join(sample)}. Verify by hand whether"
                                    " these belong to different accounts (an access-control gap would let"
                                    " one user read another's record).",
-                         "evidence": f"{method} {origin}{tmpl}", "check": "idor_pattern"})
+                         "evidence": f"{method} {origin}{tmpl}", "check": "idor_pattern",
+                         "target": {"method": method, "origin": origin, "path": tmpl}})
     return leads
 
 
@@ -201,7 +213,7 @@ def check_reflection(opener, target: Target, base_headers: dict) -> dict | None:
     url = target.url + "?" + urlencode({target.query_names[0]: f"<{mark}>"})
     status, _, body, _ = _request(opener, "GET", url, headers=base_headers)
     if status and f"<{mark}>" in body:
-        return {"severity": "high", "title": "unencoded reflection of input",
+        return {"severity": "high", "confidence": "candidate", "title": "unencoded reflection of input",
                "detail": f"the value sent for `{target.query_names[0]}` came back in the response"
                          " without HTML-encoding. That is the condition reflected XSS needs; this"
                          " check does not run a script, so confirm it in a browser before reporting it"
@@ -217,7 +229,7 @@ def check_sql_error(opener, target: Target, base_headers: dict) -> dict | None:
     status, _, body, _ = _request(opener, "GET", url, headers=base_headers)
     m = SQL_ERROR_SIGNS.search(body)
     if status and m:
-        return {"severity": "high", "title": "database error text in the response",
+        return {"severity": "high", "confidence": "candidate", "title": "database error text in the response",
                "detail": f"sending a quote in `{target.query_names[0]}` produced a database error"
                          f" message ({m.group(0)!r}). That can mean the input reaches a query"
                          " unsafely; confirm manually before reporting as SQL injection.",
@@ -231,7 +243,7 @@ def check_method_tampering(opener, target: Target, base_headers: dict) -> dict |
             continue
         status, _, _, _ = _request(opener, verb, target.url, headers=base_headers)
         if status and status not in SAFE_STATUS and status < 500:
-            return {"severity": "medium", "title": "HTTP method not restricted",
+            return {"severity": "medium", "confidence": "confirmed", "title": "HTTP method not restricted",
                    "detail": f"this endpoint was observed as {target.method}, but {verb} also got a"
                              f" {status} response instead of being rejected. Check whether {verb} performs"
                              " an action the caller should not be allowed.",
@@ -248,13 +260,15 @@ def check_cors(opener, target: Target, base_headers: dict) -> dict | None:
     acao = resp_headers.get("Access-Control-Allow-Origin", "")
     acac = resp_headers.get("Access-Control-Allow-Credentials", "").lower() == "true"
     if acao == probe_origin and acac:
-        return {"severity": "high", "title": "CORS allows any origin, with credentials",
+        return {"severity": "critical", "confidence": "confirmed",
+               "title": "CORS allows any origin, with credentials",
                "detail": "the response reflected an arbitrary Origin back in"
                          " Access-Control-Allow-Origin and set Access-Control-Allow-Credentials: true."
                          " Any site could read this response from a logged-in visitor's browser.",
                "evidence": f"GET {target.url} (Origin: {probe_origin})", "check": "cors"}
     if acao in (probe_origin, "*") and target.authenticated_only:
-        return {"severity": "medium", "title": "CORS allows any origin on an authenticated endpoint",
+        return {"severity": "medium", "confidence": "confirmed",
+               "title": "CORS allows any origin on an authenticated endpoint",
                "detail": "an endpoint only seen in the logged-in crawl reflects or allows any Origin.",
                "evidence": f"GET {target.url} (Origin: {probe_origin})", "check": "cors"}
     return None
@@ -269,7 +283,7 @@ def check_open_redirect(opener, target: Target, base_headers: dict) -> dict | No
     status, resp_headers, _, _ = _request(_opener_no_redirect(opener), "GET", url, headers=base_headers)
     loc = resp_headers.get("Location", "")
     if status in (301, 302, 303, 307, 308) and loc.startswith(dest):
-        return {"severity": "medium", "title": "open redirect",
+        return {"severity": "medium", "confidence": "confirmed", "title": "open redirect",
                "detail": f"setting `{names[0]}` to an external URL made the endpoint redirect there."
                          " Useful for phishing links that look like they start on the real site.",
                "evidence": f"GET {target.url}?{names[0]}={dest}", "check": "open_redirect"}
@@ -287,7 +301,8 @@ def check_missing_auth(opener, target: Target, cookie: str) -> dict | None:
         return None
     status, _, body, _ = _request(opener, target.method, target.url)   # no Cookie header at all
     if status and 200 <= status < 300 and len(body) > 40:
-        return {"severity": "high", "title": "reachable without the logged-in session",
+        return {"severity": "high", "confidence": "confirmed",
+               "title": "reachable without the logged-in session",
                "detail": "this endpoint was only seen while crawling as a logged-in user, but it"
                          f" answered with a {status} and a real body when asked with no session"
                          " cookie at all. Check whether it is meant to require authentication.",
@@ -295,7 +310,39 @@ def check_missing_auth(opener, target: Target, cookie: str) -> dict | None:
     return None
 
 
+def check_cross_role(opener, target: Target, cookie_a: str, cookie_b: str,
+                     role_a: str, role_b: str) -> dict | None:
+    """Does a second, different saved login also reach an endpoint only seen
+    under the first? A genuine broken-access-control / IDOR test, not just a
+    pattern: it sends a real request with the second role's own session."""
+    if not target.authenticated_only or not cookie_b or cookie_b == cookie_a:
+        return None
+    status, _, body, _ = _request(opener, target.method, target.url, headers={"Cookie": cookie_b})
+    if status and 200 <= status < 300 and len(body) > 40:
+        return {"severity": "high", "confidence": "confirmed",
+               "title": "reachable with a different role's session",
+               "detail": f"this endpoint was only seen while logged in as '{role_a}', but the"
+                         f" '{role_b}' session also got a {status} with a real body. Check whether"
+                         f" '{role_b}' should have this access (broken access control / IDOR).",
+               "evidence": f"{target.method} {target.url} (Cookie: {role_b}'s session)",
+               "check": "cross_role"}
+    return None
+
+
 CHECKS = (check_reflection, check_sql_error, check_method_tampering, check_cors, check_open_redirect)
+
+
+def _enrich(finding: dict, app_id: str, target: Target | None) -> dict:
+    """Add the fields a merge target's findings pipeline would expect:
+    a stable id, a source tag naming this tool and check, and a structured
+    target — without disturbing the human-readable fields already there."""
+    finding.setdefault("confidence", "candidate")
+    finding["source"] = f"tool:vaptscoper/{finding['check']}"
+    finding["target"] = finding.get("target") or (
+        {"method": target.method, "origin": target.origin, "path": target.path} if target else {})
+    basis = f"{app_id}|{finding['check']}|{finding['evidence']}"
+    finding["id"] = "vaptscoper:" + hashlib.sha256(basis.encode()).hexdigest()[:16]
+    return finding
 
 
 @dataclass
@@ -312,6 +359,7 @@ class ScanResult:
 
 def run(db, app_id: str, opener, *, confirm_authorized: bool = False,
         confirm_production: bool = False, session_file: str | None = None,
+        role: str = "", compare_session_file: str | None = None, compare_role: str = "",
         max_targets: int = 60, progress=None) -> ScanResult:
     """Run the active checks. `opener` should be a Gateway's opener, so every
     request it makes is scoped, rate-limited and logged."""
@@ -325,7 +373,7 @@ def run(db, app_id: str, opener, *, confirm_authorized: bool = False,
                             " confirm_production, because they send real requests to it")
 
     result = ScanResult()
-    result.findings.extend(_idor_leads(db, app_id))
+    result.findings.extend(_enrich(f, app_id, None) for f in _idor_leads(db, app_id))
     targets = _raw_targets(db, app_id, limit=max_targets)
     seen_findings = set()
     for i, t in enumerate(targets):
@@ -334,6 +382,7 @@ def run(db, app_id: str, opener, *, confirm_authorized: bool = False,
         host = urlsplit(t.origin).netloc
         cookie = cookie_header(session_file, host)
         headers = {"Cookie": cookie} if cookie else {}
+        compare_cookie = cookie_header(compare_session_file, host) if compare_session_file else ""
         for check in CHECKS:
             try:
                 finding = check(opener, t, headers)
@@ -347,13 +396,19 @@ def run(db, app_id: str, opener, *, confirm_authorized: bool = False,
                 dedupe = (finding["check"], finding["title"])
                 if dedupe not in seen_findings:
                     seen_findings.add(dedupe)
-                    result.findings.append(finding)
+                    result.findings.append(_enrich(finding, app_id, t))
         finding = check_missing_auth(opener, t, cookie)
         result.requests_sent += 1 if cookie else 0
         if finding:
-            result.findings.append(finding)
+            result.findings.append(_enrich(finding, app_id, t))
+        if compare_session_file:
+            finding = check_cross_role(opener, t, cookie, compare_cookie,
+                                       role or "the recorded user", compare_role or "the compared user")
+            result.requests_sent += 1 if compare_cookie else 0
+            if finding:
+                result.findings.append(_enrich(finding, app_id, t))
         result.targets_tested += 1
-    severity_order = {"high": 0, "medium": 1, "low": 2}
+    severity_order = {s: i for i, s in enumerate(SEVERITIES)}
     result.findings.sort(key=lambda f: severity_order.get(f["severity"], 9))
     return result
 
@@ -367,9 +422,26 @@ def render_markdown(result: ScanResult, app_name: str) -> str:
     if not result.findings:
         L.append("No candidate issues from these checks.")
     for f in result.findings:
-        L.append(f"## [{f['severity'].upper()}] {f['title']}")
+        L.append(f"## [{f['severity'].upper()} / {f['confidence']}] {f['title']}")
         L.append(f["detail"])
-        L.append(f"\n`{f['evidence']}`\n")
+        L.append(f"\n`{f['evidence']}`  (`{f['id']}`, `{f['source']}`)\n")
     if result.errors:
         L += ["## Requests that failed", ""] + [f"- {e}" for e in result.errors[:30]]
     return "\n".join(L) + "\n"
+
+
+FINDING_SHAPE = """\
+Each finding in scan-findings.json has this shape, meant to be ingested by a
+findings pipeline without scraping Markdown:
+
+{
+  "id": "vaptscoper:<16-hex>",       stable across repeat runs on the same app
+  "source": "tool:vaptscoper/<check>",
+  "check": "reflection|sql_error|method_tampering|cors|open_redirect|missing_auth|idor_pattern",
+  "severity": "critical|high|medium|low|info",
+  "confidence": "confirmed|candidate|lead",
+  "title": "...", "detail": "...",
+  "evidence": "METHOD url (human-readable, no secrets)",
+  "target": {"method": "...", "origin": "...", "path": "..."}
+}
+"""

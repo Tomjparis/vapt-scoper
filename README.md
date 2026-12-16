@@ -293,3 +293,24 @@ the gateway's default here is stricter than `crawl`'s: out-of-scope hosts are
   accounts).
 - Output: `scan-findings.md` / `.json` next to the report. Every item says
   "candidate" or "lead": this is scoping data for a tester, not a verdict.
+
+## Multi-role testing
+
+`record` can save more than one login:
+
+    ./vapt record --app <id> --role admin --journey "log in as admin"
+    ./vapt record --app <id> --role viewer --journey "log in as viewer"
+    ./vapt sessions --app <id>              # lists what's saved
+
+`crawl --logged-in --role <name>` crawls as that saved login. `scan --logged-in
+--role admin --compare-role viewer` re-requests every endpoint only seen under
+`admin` using `viewer`'s own session; if it also succeeds, that is a real
+cross-role access-control finding (`check: cross_role`), not a guess.
+
+## Finding shape (for the eventual ASM 2 merge)
+
+`scan-findings.json` findings carry: `id` (stable per app+check+evidence),
+`source` (`tool:vaptscoper/<check>`), `severity` (`critical|high|medium|low|info`),
+`confidence` (`confirmed|candidate|lead` — separate from severity, since an
+unconfirmed signal and an observed fact shouldn't share a severity-only scale),
+and a structured `target`. See `vulnscan.FINDING_SHAPE` for the full shape.

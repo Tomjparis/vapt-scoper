@@ -147,3 +147,10 @@ def test_submit_forms_blocked_on_production_without_confirmation(db):
     prod = register_app(db, name="live", canonical_url="https://live.example", environment="production")
     with _pytest.raises(crawler.CrawlError, match="production"):
         crawler.crawl(db, prod, submit_forms=True, use_browser=False)
+
+
+def test_session_path_is_keyed_by_role_and_slugified():
+    from vaptscoper import cli
+    assert cli._session_path("app1") == cli._session_path("app1", "")
+    assert cli._session_path("app1", "Admin User") != cli._session_path("app1")
+    assert cli._session_path("app1", "Admin User").endswith("app1--admin-user.json")

@@ -33,6 +33,18 @@ def test_idor_pattern_lead_from_evidence_alone(db):
     assert any("1001" in l["detail"] and "1002" in l["detail"] for l in leads)
 
 
+def test_finding_ids_are_stable_across_runs_and_unique_across_findings():
+    app_id = "app1"
+    f1 = vulnscan._enrich({"check": "reflection", "severity": "high", "title": "x",
+                          "detail": "x", "evidence": "GET http://a/b?q=1"}, app_id, None)
+    f2 = vulnscan._enrich({"check": "reflection", "severity": "high", "title": "x",
+                          "detail": "x", "evidence": "GET http://a/b?q=1"}, app_id, None)
+    f3 = vulnscan._enrich({"check": "reflection", "severity": "high", "title": "x",
+                          "detail": "x", "evidence": "GET http://a/c?q=1"}, app_id, None)
+    assert f1["id"] == f2["id"] != f3["id"]
+    assert f1["source"] == "tool:vaptscoper/reflection"
+
+
 def test_run_refuses_without_authorisation(db):
     app = register_app(db, name="t", canonical_url="https://t.example", environment="staging")
     with pytest.raises(vulnscan.VulnScanError, match="authorisation"):
@@ -121,7 +133,48 @@ def test_active_checks_detect_the_planted_issues(db, vulnerable_server, tmp_path
     assert result.requests_sent > 0
 
     md = vulnscan.render_markdown(result, "t")
-    assert "HIGH" in md and "verify" in md.lower()
+    assert "CRITICAL" in md and "verify" in md.lower()
+    for f in result.findings:
+        assert f["severity"] in vulnscan.SEVERITIES
+        assert f["confidence"] in vulnscan.CONFIDENCES
+        assert f["id"].startswith("vaptscoper:") and f["source"] == f"tool:vaptscoper/{f['check']}"
+        assert f["target"].get("origin") == origin
+
+
+def test_cross_role_access_is_detected_with_two_real_sessions(db, vulnerable_server, tmp_path):
+    port = vulnerable_server
+    app = register_app(db, name="t", canonical_url=f"http://127.0.0.1:{port}", environment="staging")
+    origin = f"http://127.0.0.1:{port}"
+    _capture(db, app, [_call("GET", origin, "/profile")], journey="crawl (logged in)")
+
+    def session(cookie_value):
+        p = tmp_path / f"{cookie_value}.json"
+        p.write_text(json.dumps({"cookies": [
+            {"name": "session", "value": cookie_value, "domain": "127.0.0.1", "path": "/"}]}))
+        return str(p)
+
+    opener = urllib.request.build_opener()
+    result = vulnscan.run(db, app, opener, confirm_authorized=True, max_targets=10,
+                          session_file=session("abc"), role="admin",
+                          compare_session_file=session("someone-else"), compare_role="viewer")
+    cross = [f for f in result.findings if f["check"] == "cross_role"]
+    assert cross and "viewer" in cross[0]["detail"] and "admin" in cross[0]["detail"]
+    assert cross[0]["severity"] == "high" and cross[0]["confidence"] == "confirmed"
+
+
+def test_cross_role_check_is_skipped_without_a_second_role(db, vulnerable_server, tmp_path):
+    port = vulnerable_server
+    app = register_app(db, name="t", canonical_url=f"http://127.0.0.1:{port}", environment="staging")
+    origin = f"http://127.0.0.1:{port}"
+    _capture(db, app, [_call("GET", origin, "/profile")], journey="crawl (logged in)")
+    session_file = tmp_path / "s.json"
+    session_file.write_text(json.dumps({"cookies": [
+        {"name": "session", "value": "abc", "domain": "127.0.0.1", "path": "/"}]}))
+
+    opener = urllib.request.build_opener()
+    result = vulnscan.run(db, app, opener, confirm_authorized=True, max_targets=10,
+                          session_file=str(session_file))
+    assert not any(f["check"] == "cross_role" for f in result.findings)
 
 
 def test_reflection_check_flags_unencoded_marker(db, vulnerable_server):

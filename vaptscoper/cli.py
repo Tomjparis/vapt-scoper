@@ -103,6 +103,8 @@ def _crawl_options(sp) -> None:
                     help="allow --submit-forms against a production environment")
     sp.add_argument("--logged-in", action="store_true",
                     help="crawl as the user saved by `record`")
+    sp.add_argument("--role", default="", help="which saved login to use (see `vaptscoper"
+                    " sessions`); default: the unnamed one")
     sp.add_argument("--gateway", action="store_true",
                     help="send every request through the scoping gateway (scope, rate limit, audit log)")
     sp.add_argument("--allow-host", action="append", default=[], metavar="HOST",
@@ -130,9 +132,10 @@ def cmd_watch(args) -> int:
 
 def cmd_crawl(args) -> int:
     db = _db(args.db)
-    session = _session_path(args.app)
+    session = _session_path(args.app, args.role)
     if args.logged_in and not os.path.isfile(session):
-        print(f"error: no saved login; run: vaptscoper record --app {args.app}", file=sys.stderr)
+        hint = f" --role {args.role}" if args.role else ""
+        print(f"error: no saved login; run: vaptscoper record --app {args.app}{hint}", file=sys.stderr)
         return 1
 
     last = [0.0]
@@ -208,10 +211,18 @@ def cmd_scan(args) -> int:
 
     db = _db(args.db)
     app = importers.get_app(db, args.app)
-    session = _session_path(args.app)
+    session = _session_path(args.app, args.role)
     if args.logged_in and not os.path.isfile(session):
-        print(f"error: no saved login; run: vaptscoper record --app {args.app}", file=sys.stderr)
+        hint = f" --role {args.role}" if args.role else ""
+        print(f"error: no saved login; run: vaptscoper record --app {args.app}{hint}", file=sys.stderr)
         return 1
+    compare_session = None
+    if args.compare_role:
+        compare_session = _session_path(args.app, args.compare_role)
+        if not os.path.isfile(compare_session):
+            print(f"error: no saved login for --compare-role {args.compare_role}; run:"
+                 f" vaptscoper record --app {args.app} --role {args.compare_role}", file=sys.stderr)
+            return 1
     if not args.confirm_authorized:
         print("error: pass --confirm-authorized — only when you have written authorisation"
               " to actively test this target", file=sys.stderr)
@@ -238,6 +249,8 @@ def cmd_scan(args) -> int:
             result = vulnscan.run(db, args.app, gate.opener(),
                                   confirm_authorized=True, confirm_production=True,
                                   session_file=session if args.logged_in else None,
+                                  role=args.role, compare_session_file=compare_session,
+                                  compare_role=args.compare_role,
                                   max_targets=args.max_targets, progress=show)
     except (vulnscan.VulnScanError, GatewayError) as exc:
         print("\nerror: " + str(exc), file=sys.stderr)
@@ -281,9 +294,31 @@ def cmd_audit(args) -> int:
     return 0 if s["chain_intact"] else 2
 
 
-def _session_path(app_id: str) -> str:
+def _role_slug(role: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", role.strip().lower()).strip("-")
+
+
+def _session_path(app_id: str, role: str = "") -> str:
+    """One saved login per (app, role); role "" keeps the original filename
+    so sessions recorded before roles existed still work."""
+    name = app_id if not role else f"{app_id}--{_role_slug(role)}"
     return os.path.join(os.path.dirname(os.path.abspath(DEFAULT_DB_PATH)), "sessions",
-                        f"{app_id}.json")
+                        f"{name}.json")
+
+
+def cmd_sessions(args) -> int:
+    """List the saved logins (roles) recorded for an app."""
+    import glob
+    base = os.path.dirname(_session_path(args.app))
+    paths = sorted(glob.glob(os.path.join(base, f"{args.app}*.json")))
+    if not paths:
+        print(f"no saved logins for {args.app}; run: vaptscoper record --app {args.app}")
+        return 0
+    for p in paths:
+        name = os.path.basename(p)[:-5]
+        role = name[len(args.app) + 2:] if name.startswith(args.app + "--") else "(unnamed)"
+        print(f"  {role:<24} {p}")
+    return 0
 
 
 def cmd_record(args) -> int:
@@ -292,7 +327,8 @@ def cmd_record(args) -> int:
     from . import browser
     db = _db(args.db)
     app = importers.get_app(db, args.app)
-    path = _session_path(args.app)
+    role_label = " ".join(args.role) if isinstance(args.role, list) else (args.role or "")
+    path = _session_path(args.app, role_label)
     if args.clear:
         if os.path.isfile(path):
             os.remove(path)
@@ -311,10 +347,11 @@ def cmd_record(args) -> int:
     pages = [{"pageref": f"page_{i}", "title": ""} for i, _ in enumerate(snapshots)]
     label = " ".join(args.journey) if args.journey else "recorded session"
     crawler.import_results(db, app, sess, sess.har, pages, snapshots, mode="recorded",
-                           journey=label, role=args.role or "")
+                           journey=label, role=role_label)
     print(f"recorded {len(sess.calls)} distinct call(s) across {len(snapshots)} page(s).")
+    role_flag = f" --role {role_label}" if role_label else ""
     print(f"login saved to {path} (owner-only file; delete with: vaptscoper record --app"
-          f" {args.app} --clear)")
+          f" {args.app}{role_flag} --clear)")
     return 0
 
 
@@ -479,7 +516,8 @@ def main(argv=None) -> int:
     sp = sub.add_parser("record", help="log in by hand in a browser and record the session")
     sp.add_argument("--app", required=True)
     sp.add_argument("--journey", nargs="+", help="label for what you do, e.g. enrol in a batch")
-    sp.add_argument("--role", help="role of the account you log in with")
+    sp.add_argument("--role", nargs="+", help="role of the account you log in with, e.g. admin"
+                    " (also how --compare-role in `scan` finds it; one saved login per role)")
     sp.add_argument("--clear", action="store_true", help="delete the saved login")
     sp.set_defaults(func=cmd_record)
 
@@ -491,6 +529,11 @@ def main(argv=None) -> int:
     sp.add_argument("--confirm-production", action="store_true",
                     help="allow checks against a production environment")
     sp.add_argument("--logged-in", action="store_true", help="send the saved login's cookies")
+    sp.add_argument("--role", default="", help="which saved login to use as --logged-in (see"
+                    " `vaptscoper sessions`); default: the unnamed one")
+    sp.add_argument("--compare-role", default="", help="a second saved login (see `vaptscoper"
+                    " sessions`): checks whether it can also reach endpoints seen only under"
+                    " --role, a genuine cross-role access-control test")
     sp.add_argument("--allow-host", action="append", default=[], metavar="HOST")
     sp.add_argument("--out-of-scope", choices=("passive", "block", "allow"), default="block",
                     help="default block: active checks never touch a host you did not name")
@@ -499,6 +542,10 @@ def main(argv=None) -> int:
     sp.add_argument("--max-targets", type=int, default=60, help="distinct endpoints to test")
     sp.add_argument("--out", default="data/reports")
     sp.set_defaults(func=cmd_scan)
+
+    sp = sub.add_parser("sessions", help="list saved logins (roles) recorded for an app")
+    sp.add_argument("--app", required=True)
+    sp.set_defaults(func=cmd_sessions)
 
     sp = sub.add_parser("audit", help="summarise and verify a gateway audit log")
     sp.add_argument("--file", help="log to read (default: the newest)")
