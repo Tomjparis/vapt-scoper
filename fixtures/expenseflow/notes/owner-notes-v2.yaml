@@ -1,0 +1,118 @@
+app: ExpenseFlow
+description: >-
+  ExpenseFlow lets employees submit expense claims, managers approve, reject or
+  escalate them, and finance exports approved reimbursements to the Acme
+  Payroll SFTP drop. Version 2 of owner notes adds the escalation workflow
+  step and the notify-finance integration.
+roles:
+  - role: submitter
+    description: Any employee submitting their own expense claims.
+  - role: manager
+    description: People leader who approves, rejects or escalates team claims.
+  - role: finance_admin
+    description: Finance operator who runs reimbursement export and handles escalations.
+workflows:
+  - name: Submit expense claim
+    actor: submitter
+    entry: /claims/new
+    business_goal: Employee gets an expense recorded for reimbursement.
+    components: [claims-service]
+    steps:
+      - description: Open the claim form
+        screen: /claims/new
+      - description: Submit claim details to the API
+        endpoint: {method: POST, path: /api/v1/claims}
+      - description: Attach receipt image
+        endpoint: {method: POST, path: "/api/v1/claims/{claimId}/receipts"}
+      - description: Review own claims list
+        endpoint: {method: GET, path: /api/v1/claims}
+  - name: Approve, reject or escalate claim
+    actor: manager
+    entry: /manager/queue
+    business_goal: Manager decides pending claims; large claims go to finance.
+    components: [claims-service, notification-queue]
+    steps:
+      - description: Open the approval queue
+        screen: /manager/queue
+      - description: List pending claims
+        endpoint: {method: GET, path: /api/v1/claims}
+      - description: Approve a claim
+        endpoint: {method: POST, path: "/api/v1/claims/{claimId}/approve"}
+      - description: Reject a claim with a reason
+        endpoint: {method: POST, path: "/api/v1/claims/{claimId}/reject"}
+      - description: Escalate a claim above the direct-approval limit
+        endpoint: {method: POST, path: "/api/v1/claims/{claimId}/escalate"}
+    business_rules:
+      - A manager cannot approve their own claims (documented rule; verify in VAPT).
+      - Claims above INR 100000 must be escalated to finance before payment.
+  - name: Reimbursement export
+    actor: finance_admin
+    entry: /finance/export
+    business_goal: Approved claims are paid via payroll.
+    components: [claims-service, reimbursement-queue, postgresql-claims]
+    steps:
+      - description: Open the export screen
+        screen: /finance/export
+      - description: Trigger the export of approved claims for a period
+        endpoint: {method: POST, path: /api/v1/reimbursements/export}
+      - description: Check payroll integration status
+        endpoint: {method: GET, path: /api/v1/integrations/payroll/status}
+backend:
+  services:
+    - name: claims-service
+      host: claims-svc.internal.example.com
+      description: Core claim lifecycle service (internal, not externally visible).
+    - name: api-gateway
+      host: expenses.internal.example.com
+      description: Public entry point terminating TLS and routing to internal services.
+  datastores:
+    - name: postgresql-claims
+      description: Primary claims database.
+      classification: restricted
+    - name: s3-receipts
+      description: Receipt object storage.
+      classification: internal
+  queues:
+    - name: reimbursement-queue
+      description: Batches approved claims for payroll pickup.
+      classification: restricted
+    - name: notification-queue
+      description: Email/Slack notifications to employees and managers.
+integrations:
+  - name: acme-payroll-sftp
+    host: sftp.acme-payroll.example.net
+    description: Vendor SFTP drop for reimbursement CSVs.
+    classification: restricted
+  - name: notify-finance
+    host: notify.internal.example.com
+    description: Internal notification fan-out for finance escalations.
+trust_boundaries:
+  - name: browser-to-app
+    from: Browser
+    to: api-gateway
+    description: Untrusted internet clients to the public gateway.
+  - name: app-to-payroll
+    from: reimbursement-queue
+    to: acme-payroll-sftp
+    description: Restricted PII (bank details) leaves the corporate network.
+    classification: restricted
+data_classifications:
+  - subject: employee bank account details
+    classification: restricted
+  - subject: receipt images
+    classification: internal
+sensitive_operations:
+  - Approve, reject or escalate a claim (financial decision)
+  - Export reimbursements (bulk restricted PII exfiltration path)
+  - Authentication session creation (credential handling)
+scope_note: >-
+  In scope: https://expenses.internal.example.com and
+  https://assets.expenses.internal.example.com web and API surface, all
+  documented roles and workflows including escalation. Out of scope: Acme
+  Payroll SFTP endpoint (third-party vendor system), load/denial-of-service
+  testing, destructive actions against production data.
+route_templates:
+  - /api/v1/claims/{claimId}/approve
+  - /api/v1/claims/{claimId}/reject
+  - /api/v1/claims/{claimId}/receipts
+  - /api/v1/claims/{claimId}/escalate

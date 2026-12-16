@@ -1,0 +1,4 @@
+#!/bin/sh
+# Run vapt-scoper from anywhere: ./vapt <command> ...   (database: data/demo.db)
+cd "$(dirname "$0")" || exit 1
+exec .venv/bin/python -m vaptscoper --db "${VAPT_DB:-data/demo.db}" "$@"

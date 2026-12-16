@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="generator" content="Next.js 14.2">
+<title>ExpenseFlow - Sign in</title>
+<link rel="stylesheet" href="https://assets.expenses.internal.example.com/static/main.a1b2c3.css">
+<script src="https://assets.expenses.internal.example.com/static/app.8f3a2c1b.js" defer></script>
+<script>/* inline bootstrap config excluded from storage SYNTH-INLINE-SECRET-01 */</script>
+</head>
+<body>
+<main>
+  <h1>Sign in to ExpenseFlow</h1>
+  <form id="login-form" method="POST" action="/api/v1/auth/session">
+    <input type="email" name="email" id="login-email" value="attacker-controlled@example.com">
+    <input type="password" name="password" id="login-password" value="SYNTH-PASS-should-not-be-stored">
+    <input type="hidden" name="csrf_token" id="csrf" value="SYNTH-CSRF-cccc">
+    <button type="submit" name="submit">Sign in</button>
+  </form>
+  <p>Forgot your password? <a href="/auth/reset">Reset it</a>.</p>
+</main>
+</body>
+</html>

@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Compare baselines</h1>
+{% if versions|length < 2 %}
+<p>Need at least two report versions to compare. This app has {{ versions|length }}.</p>
+{% else %}
+<form method="get" class="card">
+  <div class="grid">
+    <div><label>Base version</label>
+      <select name="base">{% for v in versions %}<option value="{{ v }}" {% if v==base %}selected{% endif %}>v{{ v }}</option>{% endfor %}</select></div>
+    <div><label>Head version</label>
+      <select name="head">{% for v in versions %}<option value="{{ v }}" {% if v==head %}selected{% endif %}>v{{ v }}</option>{% endfor %}</select></div>
+  </div>
+  <p><button>Compare</button></p>
+</form>
+<h2>changes.md (base v{{ base }} → head v{{ head }})</h2>
+<pre>{{ diff }}</pre>
+{% endif %}
+<p><a href="/apps/{{ app_id }}">Back to app</a></p>
+{% endblock %}

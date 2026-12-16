@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>ExpenseFlow - Approval queue</title>
+<link rel="stylesheet" href="https://assets.expenses.internal.example.com/static/main.a1b2c3.css">
+<script src="https://assets.expenses.internal.example.com/static/app.8f3a2c1b.js" defer></script>
+</head>
+<body>
+<nav><a href="/manager/queue">Queue</a> <a href="/manager/reports">Team reports</a></nav>
+<main>
+  <h1>Claims awaiting your approval</h1>
+  <table id="pending-claims">
+    <tr><td><a href="/claims/0192d1b4-7c2e-7a3f-8b1d-9f4a2c6e5b01">Claim 0192d1b4…</a></td></tr>
+  </table>
+  <form id="approve-form" method="POST" action="/api/v1/claims/0192d1b4-7c2e-7a3f-8b1d-9f4a2c6e5b01/approve">
+    <textarea name="comment" id="approve-comment">SYNTH-DRAFT-manager-note</textarea>
+    <button type="submit" name="approve">Approve</button>
+  </form>
+  <form id="reject-form" method="POST" action="/api/v1/claims/0192d1b4-7c2e-7a3f-8b1d-9f4a2c6e5b01/reject">
+    <input type="text" name="reason" id="reject-reason" value="SYNTH-DRAFT-reason">
+    <button type="submit" name="reject">Reject</button>
+  </form>
+</main>
+</body>
+</html>

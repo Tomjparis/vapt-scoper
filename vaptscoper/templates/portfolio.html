@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Application portfolio</h1>
+<p><a class="btn" href="/apps/new">+ Register app</a></p>
+<form method="get" class="card">
+  <div class="grid">
+    <div><label>Owner</label>
+      <select name="owner"><option value="">all</option>
+        {% for o in owners %}<option value="{{ o }}" {% if o==owner %}selected{% endif %}>{{ o }}</option>{% endfor %}
+      </select></div>
+    <div><label>Environment</label>
+      <select name="env"><option value="">all</option>
+        {% for e in ["staging","production","development"] %}<option {% if e==env %}selected{% endif %}>{{ e }}</option>{% endfor %}
+      </select></div>
+  </div>
+  <div><label>Baseline report</label>
+    <select name="baseline"><option value="">all</option>
+      <option value="yes" {% if baseline=="yes" %}selected{% endif %}>has baseline</option>
+      <option value="no" {% if baseline=="no" %}selected{% endif %}>no baseline</option>
+    </select></div>
+  <p><button>Filter</button></p>
+</form>
+<table>
+  <tr><th>Name</th><th>Environment</th><th>Canonical URL</th><th>Owner</th><th>Baseline</th><th>Coverage summary</th></tr>
+  {% for r in rows %}
+  <tr>
+    <td><a href="/apps/{{ r.app.id }}">{{ r.app.name }}</a></td>
+    <td>{{ r.app.environment }}</td>
+    <td><code>{{ r.app.canonical_url }}</code></td>
+    <td>{{ r.app.owner_team }}</td>
+    <td>{% if r.version %}v{{ r.version }}{% else %}—{% endif %}</td>
+    <td>{{ r.coverage }}</td>
+  </tr>
+  {% else %}<tr><td colspan="6">No apps registered yet.</td></tr>
+  {% endfor %}
+</table>
+{% endblock %}

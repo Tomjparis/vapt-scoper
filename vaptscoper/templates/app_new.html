@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Register application</h1>
+<form method="post" class="card">
+  <div class="grid">
+    <div><label>Name *</label><input type="text" name="name" required></div>
+    <div><label>Canonical URL *</label><input type="text" name="canonical_url" placeholder="https://app.example.com" required></div>
+    <div><label>Environment *</label>
+      <select name="environment"><option>staging</option><option>production</option><option>development</option></select></div>
+    <div><label>Owner / team</label><input type="text" name="owner_team"></div>
+  </div>
+  <label>Description</label><textarea name="description" rows="2"></textarea>
+  <label>Expected roles (comma separated)</label>
+  <input type="text" name="roles" placeholder="submitter, manager, finance_admin">
+  <label>Scope note (approved scope for testing)</label>
+  <textarea name="scope_note" rows="3" placeholder="In scope: … Out of scope: …"></textarea>
+  <p><label><input type="checkbox" name="crawl_now" value="1" checked>
+    Map the site now and generate a report (I am authorised to assess it). Runs in the background.</label></p>
+  <p><button>Register</button></p>
+</form>
+{% endblock %}

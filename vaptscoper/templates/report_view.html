@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Report v{{ version }} — {{ app.name }} ({{ app.environment }})</h1>
+<p><a class="btn" href="/apps/{{ app.id }}/reports/{{ version }}/artifact/report.html" target="_blank">Open the readable report (HTML)</a></p>
+<div class="card">
+{% if "ai-report.md" in artifacts %}
+<a class="btn" href="/apps/{{ app.id }}/reports/{{ version }}/ai">Read the AI report</a>
+{% else %}
+<form class="inline" method="post" action="/apps/{{ app.id }}/reports/{{ version }}/ai">
+  <button>Write AI report &amp; analyse site flow</button></form>
+<small class="muted">Runs on this machine with Ollama. Takes a few minutes.</small>
+{% endif %}
+</div>
+<p>
+{% for a in artifacts %}
+<a class="btn gray" href="/apps/{{ app.id }}/reports/{{ version }}/artifact/{{ a }}">{{ a }}</a>
+{% endfor %}
+<a class="btn" href="/apps/{{ app.id }}/reports/{{ version }}/download">Download bundle (zip)</a>
+<a class="btn gray" href="/apps/{{ app.id }}">Back to app</a>
+</p>
+{% if "changes.md" in artifacts %}
+<p class="msg">This version includes <code>changes.md</code> — a diff against the previous baseline.</p>
+{% else %}
+<p><small class="muted">No prior baseline existed, so no changes.md was generated.
+Generate another version after new evidence to get a diff.</small></p>
+{% endif %}
+<div class="card">
+<b>Snapshot coverage</b>
+<ul>
+<li>Endpoints: {{ snapshot.coverage.endpoints_total }} ({{ snapshot.coverage.endpoints_observed }} observed, {{ snapshot.coverage.endpoints_matched }} matched, {{ snapshot.coverage.endpoints_documented_only }} documented-only)</li>
+<li>Screens: {{ snapshot.coverage.screens }} · Captures: {{ snapshot.coverage.captures }}</li>
+<li>Workflow step evidence: {{ snapshot.coverage.workflow_steps_observed }}/{{ snapshot.coverage.workflow_steps_total }}</li>
+<li>Generated at {{ snapshot.generated_at }}</li>
+</ul>
+<p><small class="muted">This snapshot JSON is stored with the version; artifacts are
+rendered deterministically from it and can be re-rendered offline.</small></p>
+</div>
+{% endblock %}

@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>ExpenseFlow - Reimbursements</title>
+<link rel="stylesheet" href="https://assets.expenses.internal.example.com/static/main.a1b2c3.css">
+<script src="https://assets.expenses.internal.example.com/static/app.8f3a2c1b.js" defer></script>
+</head>
+<body>
+<nav><a href="/finance/export">Export</a> <a href="/finance/status">Payroll status</a></nav>
+<main>
+  <h1>Reimbursement export</h1>
+  <form id="export-form" method="POST" action="/api/v1/reimbursements/export">
+    <input type="month" name="period" id="export-period" value="2026-11">
+    <input type="checkbox" name="include_bank_details" id="include-bank" checked>
+    <button type="submit" name="run_export">Export to payroll</button>
+  </form>
+  <p>Last export status: <a href="/api/v1/integrations/payroll/status">check payroll integration</a></p>
+</main>
+</body>
+</html>

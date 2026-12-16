@@ -1,0 +1,160 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>{{ app.name }} <span class="badge">{{ app.environment }}</span></h1>
+<p><code>{{ app.canonical_url }}</code> · owner: {{ app.owner_team or "unknown" }} · id <code>{{ app.id }}</code></p>
+{% if msg %}<p class="msg">{{ msg }}</p>{% endif %}
+{% if app.description %}<p>{{ app.description }}</p>{% endif %}
+{% if app.scope_note %}<div class="card"><b>Scope note:</b> {{ app.scope_note }}</div>{% endif %}
+
+<details class="card" open>
+<summary><b>Map the site</b></summary>
+<form method="post" action="/apps/{{ app.id }}/crawl">
+  <p>Visits every page it can find (up to 1,000), records which APIs each page calls and when,
+  and fingerprints the technology and servers. Safe clicks only. Runs in the background.</p>
+  {% if has_login %}
+  <label><input type="checkbox" name="logged_in" value="1" checked> Crawl as the logged-in user I recorded</label>
+  {% else %}
+  <p><small class="muted">To cover logged-in pages, run
+  <code>python -m vaptscoper record --app {{ app.id }}</code>, log in by hand in the window that
+  opens, then come back here.</small></p>
+  {% endif %}
+  <label><input type="checkbox" name="submit_forms" value="1"> Also submit forms with dummy data
+  (can create real records, so use it on staging)</label>
+  {% if app.environment == "production" %}
+  <label><input type="checkbox" name="confirm_production" value="1"> This is PRODUCTION and I
+  accept that submitted forms may create real records or send messages</label>
+  {% endif %}
+  <p><button>Crawl site &amp; generate report</button></p>
+</form>
+</details>
+<form class="inline" method="post" action="/apps/{{ app.id }}/reports/generate">
+  <button>Generate report version</button></form>
+{% if versions|length > 1 %}
+<a class="btn gray" href="/apps/{{ app.id }}/compare">Compare with previous baseline</a>
+{% endif %}
+<form class="inline" method="post" action="/apps/{{ app.id }}/delete"
+      onsubmit="return confirm('Delete this app, all evidence and all reports?')">
+  <button class="red">Delete app &amp; all data</button></form>
+
+<h2>Report versions</h2>
+{% for v in versions %}
+<p>v{{ v }} —
+  <a href="/apps/{{ app.id }}/reports/{{ v }}">view</a> ·
+  <a href="/apps/{{ app.id }}/reports/{{ v }}/download">download bundle</a></p>
+{% else %}<p>No reports yet. Import evidence, then generate a report.</p>{% endfor %}
+
+<h2>Import evidence</h2>
+<form method="post" action="/apps/{{ app.id }}/import/preview" enctype="multipart/form-data" class="card">
+  <div class="grid">
+    <div><label>File (HAR / HTML snapshot / OpenAPI / owner notes)</label>
+      <input type="file" name="file" required></div>
+    <div><label>Kind</label>
+      <select name="kind"><option value="auto">auto-detect</option>
+        <option value="har">HAR 1.2</option><option value="dom">DOM snapshot</option>
+        <option value="openapi">OpenAPI 3.x</option><option value="notes">owner notes</option></select></div>
+    <div><label>Journey label</label><input type="text" name="journey" placeholder="submit claim"></div>
+    <div><label>Role label</label><input type="text" name="role" placeholder="submitter"></div>
+    <div><label>Captured at</label><input type="text" name="captured_at" placeholder="2026-12-01T10:00:00Z"></div>
+    <div><label>Source label</label><input type="text" name="source_label" placeholder="burp export #4"></div>
+  </div>
+  <label>Screen URL (required for DOM snapshots)</label>
+  <input type="text" name="screen_url" placeholder="https://…/claims/new">
+  <p><button>Preview import</button></p>
+</form>
+
+<h2>Captures</h2>
+<table><tr><th>Capture</th><th>Kind</th><th>Journey</th><th>Role</th><th>Status</th><th>Source</th><th>Captured at</th></tr>
+{% for c in captures %}
+<tr><td><code>{{ c.id }}</code></td><td>{{ c.kind }}</td><td>{{ c.journey }}</td><td>{{ c.role }}</td>
+<td>{{ c.status }}{% if c.error %}<br><small class="muted">{{ c.error }}</small>{% endif %}</td>
+<td>{{ c.source_label }}</td><td>{{ c.captured_at }}</td></tr>
+{% else %}<tr><td colspan="7">No captures imported.</td></tr>{% endfor %}
+</table>
+
+{% if snap %}
+<h2>Inventory (latest snapshot v{{ versions[0] if versions }})</h2>
+<div class="grid">
+<div class="card">
+<b>Coverage</b>
+<ul>
+<li>Endpoints: {{ snap.coverage.endpoints_total }} total · {{ snap.coverage.endpoints_observed }} observed · {{ snap.coverage.endpoints_matched }} matched to OpenAPI · {{ snap.coverage.endpoints_documented_only }} documented-only</li>
+<li>Screens: {{ snap.coverage.screens }}</li>
+<li>Workflow steps with observed evidence: {{ snap.coverage.workflow_steps_observed }}/{{ snap.coverage.workflow_steps_total }}</li>
+<li>Roles documented/observed: {{ snap.coverage.roles_documented }}/{{ snap.coverage.roles_observed }}</li>
+</ul>
+</div>
+<div class="card">
+<b>Roles</b>
+<ul>
+<li>Documented: {{ snap.roles.documented|join(", ") or "none" }}</li>
+<li>Observed: {{ snap.roles.observed|join(", ") or "none" }}</li>
+</ul>
+<p><small class="muted">Observed roles are journey labels, not authorization rules.</small></p>
+</div>
+</div>
+
+<h2>Screens &amp; DOM</h2>
+{% for s in snap.screens %}
+<div class="card">
+<b><code>{{ s.route }}</code></b>{% if s.name %} — {{ s.name }}{% endif %}
+<span class="badge">journeys: {{ s.journeys|join(", ") or "-" }}</span>
+<span class="badge">roles: {{ s.roles|join(", ") or "-" }}</span>
+<p><small class="muted">provenance: {{ s.evidence|join(", ") }}</small></p>
+{% for f in s.forms %}
+<div>Form <code>{{ f.method }} {{ f.action }}</code> @ {{ f.action_origin }}
+<ul>{% for field in f.fields %}<li><code>{{ field.name }}</code> ({{ field.type }})</li>{% endfor %}</ul></div>
+{% endfor %}
+{% if s.links %}<details><summary>{{ s.links|length }} link(s)</summary><ul>{% for l in s.links %}<li><code>{{ l }}</code></li>{% endfor %}</ul></details>{% endif %}
+</div>
+{% endfor %}
+
+<h2>Endpoints</h2>
+<table><tr><th>Method</th><th>Path</th><th>Purpose</th><th>Codes</th><th>Match</th><th>Journeys</th><th>Roles (observed)</th><th>Evidence</th></tr>
+{% for ep in snap.endpoints %}
+<tr>
+<td>{{ ep.method }}</td>
+<td><code>{{ ep.origin }}{{ ep.path }}</code>{% if ep.sensitive %} <span class="badge">sensitive</span>{% endif %}
+{% if ep.match=="ambiguous" %}<div class="warn">ambiguous: {{ ep.ambiguous_templates|join(" vs ") }}</div>{% endif %}</td>
+<td>{% set p = ep.purposes[0] if ep.purposes else none %}
+{% if p %}{{ p.text }} <span class="badge">{{ p.status }}</span>{% else %}—{% endif %}</td>
+<td>{{ ep.status_codes|join(",") }}</td>
+<td>{{ ep.match }}</td>
+<td>{{ ep.journeys|join(", ") }}</td>
+<td>{{ ep.roles|join(", ") }}</td>
+<td>{% for e in ep.evidence %}<code>{{ e.type }}:{{ e.capture_id }}</code> {{ e.ref }}<br>{% endfor %}</td>
+</tr>
+{% endfor %}
+</table>
+
+<h2>Workflows</h2>
+{% for w in snap.workflows %}
+<div class="card">
+<b>{{ w.name }}</b> — actor {{ w.actor or "?" }}, entry <code>{{ w.entry }}</code>,
+coverage {{ w.coverage.observed_steps }}/{{ w.coverage.total_steps }} steps observed
+<ol>{% for s in w.steps %}
+<li>{{ s.description }} {% if s.screen %}<span class="badge">screen {{ s.screen }}</span>{% endif %}
+{% if s.endpoint_method %}<code>{{ s.endpoint_method }} {{ s.endpoint_path }}</code>{% endif %}
+{% if s.endpoint_ref %}→ resolved <code>{{ s.endpoint_ref }}</code>{% endif %}
+<span class="badge">{{ s.coverage }}</span></li>
+{% endfor %}</ol>
+{% if w.business_rules %}<p>Business rules:</p><ul>{% for br in w.business_rules %}<li>{{ br }}</li>{% endfor %}</ul>{% endif %}
+</div>
+{% endfor %}
+
+<h2>Frontend assets &amp; technology</h2>
+<table><tr><th>Party</th><th>Kind</th><th>Origin</th><th>Path</th></tr>
+{% for a in snap.assets %}<tr><td>{{ a.party }}</td><td>{{ a.kind }}</td><td>{{ a.origin }}</td><td><code>{{ a.path }}</code></td></tr>{% endfor %}
+</table>
+<ul>{% for t in snap.tech %}<li><b>{{ t.indicator }}</b> — evidence: {% for e in t.evidence %}<code>{{ e }}</code>{% endfor %} ({{ t.status }})</li>{% endfor %}</ul>
+
+<h2>Backend components, integrations &amp; trust boundaries</h2>
+<table><tr><th>Kind</th><th>Name</th><th>Host</th><th>Classification</th></tr>
+{% for c in snap.components %}<tr><td>{{ c.kind }}</td><td>{{ c.name }}</td><td>{{ c.host }}</td><td>{{ c.classification }}</td></tr>{% endfor %}
+</table>
+<ul>{% for b in snap.trust_boundaries %}<li>Boundary <b>{{ b.name }}</b>: {{ b.from }} → {{ b.to }} ({{ b.classification }})</li>{% endfor %}
+{% for c in snap.classifications %}<li>Data <b>{{ c.subject }}</b>: {{ c.classification }}</li>{% endfor %}</ul>
+
+<h2>Evidence gaps &amp; review items</h2>
+<ul>{% for g in snap.gaps %}<li><b>{{ g.area }}:</b> {{ g.description }}</li>{% else %}<li>None recorded.</li>{% endfor %}</ul>
+{% endif %}
+{% endblock %}

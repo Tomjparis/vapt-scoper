@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Mapping {{ app_name }}</h1>
+{% if job.state == "running" %}
+{% set p = job.progress %}
+<p class="msg">Working. Visited {{ p.get("visits", 0) }} pages, {{ p.get("queued", 0) }} waiting
+(limit {{ p.get("max_pages", 1000) }}). Large sites take a long time: you can leave this page
+and come back, and the crawl keeps running while the server is up.</p>
+{% if p.get("url") %}<p><small class="muted">Now: <code>{{ p.url }}</code></small></p>{% endif %}
+{% if job.options %}<p><small class="muted">Options: {{ job.options|join(", ") }}</small></p>{% endif %}
+<script>setTimeout(function () { location.reload(); }, 5000);</script>
+{% elif job.state == "done" %}
+<p class="msg">Done. The report is ready.</p>
+<p><a class="btn" href="/apps/{{ app_id }}/reports/{{ job.version }}">Open report v{{ job.version }}</a></p>
+{% elif job.state == "error" %}
+<p class="warn">The crawl stopped: {{ job.error }}</p>
+{% else %}
+<p>No crawl has run since the server started.</p>
+{% endif %}
+<p><a class="btn gray" href="/apps/{{ app_id }}">Back to app</a></p>
+{% endblock %}

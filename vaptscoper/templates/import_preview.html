@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Import preview — {{ preview.filename }}</h1>
+<p>Kind: <b>{{ preview.kind }}</b> · sha256 <code>{{ preview.sha256[:16] }}…</code> ·
+{{ preview.evidence_items }} evidence item(s) will be stored</p>
+
+<div class="card">
+<b>Counts</b>
+<ul>{% for k, v in preview.counts.items() %}<li>{{ k }}: {{ v }}</li>{% endfor %}</ul>
+</div>
+
+{% if preview.warnings %}
+<h2>Warnings</h2>
+{% for w in preview.warnings %}<div class="warn">{{ w }}</div>{% endfor %}
+{% endif %}
+
+<form method="post" action="/apps/{{ app_id }}/import/confirm">
+  <input type="hidden" name="token" value="{{ token }}">
+  <h2>Hosts in this capture</h2>
+  <p><small class="muted">First-party hosts are in scope; the rest are recorded as
+  third-party. Pre-checked hosts match the app's canonical host. Add any
+  additional in-scope first-party hosts.</small></p>
+  {% set suggested = preview.suggested_first_party %}
+  {% for h in preview.hosts %}
+  <div><label style="font-weight:normal">
+    <input type="checkbox" name="first_party_hosts" value="{{ h }}"
+      {% if h in suggested %}checked{% endif %}> {{ h }}
+    {% if h not in suggested %}<span class="badge">third-party</span>{% endif %}
+  </label></div>
+  {% endfor %}
+  <p><button>Confirm import</button>
+     <a class="btn gray" href="/apps/{{ app_id }}">Cancel</a></p>
+</form>
+{% endblock %}

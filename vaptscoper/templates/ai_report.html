@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>AI report v{{ version }} — {{ app.name }}</h1>
+<p><a class="btn gray" href="/apps/{{ app.id }}/reports/{{ version }}">Back to report</a>
+{% if result %}
+<a class="btn" href="/apps/{{ app.id }}/reports/{{ version }}/artifact/ai-report.md">ai-report.md</a>
+<form class="inline" method="post" action="/apps/{{ app.id }}/reports/{{ version }}/ai">
+  <button class="gray">Run again</button></form>
+{% endif %}</p>
+
+{% if running %}
+<p class="msg">The AI agents are working. This takes a few minutes; the page refreshes by itself.</p>
+<script>setTimeout(function () { location.reload(); }, 8000);</script>
+{% elif error %}
+<p class="warn">The AI run failed: {{ error }}</p>
+<form method="post" action="/apps/{{ app.id }}/reports/{{ version }}/ai"><button>Try again</button></form>
+{% elif not result %}
+<form method="post" action="/apps/{{ app.id }}/reports/{{ version }}/ai"><button>Write AI report</button></form>
+{% endif %}
+
+{% if result %}
+<p class="warn">Written by a local AI model ({{ result.model }}). Check it before relying on it.
+Test areas are suggestions, not confirmed vulnerabilities.</p>
+<h2>Executive summary</h2><p>{{ result.executive_summary }}</p>
+<h2>How the site works</h2><p>{{ result.how_the_site_works }}</p>
+{% if result.user_types %}<p><b>Who uses it:</b> {{ result.user_types|join(", ") }}</p>{% endif %}
+
+<h2>User journeys</h2>
+{% for f in result.flows %}
+<div class="card">
+<b>{{ f.name }}</b> <span class="badge">{{ f.actor }}</span>
+{% if not f.verified %}<span class="badge">unverified</span>{% endif %}
+<ol>
+{% for s in f.steps %}
+<li>{{ s.action }}<br><small class="muted">
+{% for e in s.evidence %}<code>{{ e.label }}</code> {% else %}assumed, not seen in the crawl{% endfor %}
+</small></li>
+{% endfor %}
+</ol>
+</div>
+{% endfor %}
+
+<h2>What to test first</h2>
+{% for p in result.test_priorities %}
+<div class="card">
+<b>{{ loop.index }}. {{ p.area }}</b>
+<p>{{ p.why }}</p>
+<ul>{% for t in p.what_to_test %}<li>{{ t }}</li>{% endfor %}</ul>
+<small class="muted">{% for e in p.evidence %}<code>{{ e.label }}</code> {% else %}no evidence cited{% endfor %}</small>
+</div>
+{% endfor %}
+
+<h2>Questions for the application owner</h2>
+<ul>{% for q in result.open_questions %}<li>{{ q }}</li>{% endfor %}</ul>
+{% endif %}
+{% endblock %}

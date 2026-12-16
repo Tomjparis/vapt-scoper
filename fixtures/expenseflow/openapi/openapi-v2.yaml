@@ -1,0 +1,94 @@
+openapi: 3.0.3
+info:
+  title: ExpenseFlow API
+  version: 1.5.0
+  description: Internal API backing the ExpenseFlow expense-approval application. Adds claim escalation.
+servers:
+  - url: https://expenses.internal.example.com
+paths:
+  /api/v1/auth/session:
+    post:
+      operationId: createSession
+      summary: Authenticate a user and start a session
+      responses:
+        '200': {description: Session created}
+        '401': {description: Invalid credentials}
+  /api/v1/claims:
+    get:
+      operationId: listClaims
+      summary: List claims visible to the caller, filtered by scope
+      parameters:
+        - name: scope
+          in: query
+          required: false
+          schema: {type: string}
+      responses:
+        '200': {description: Claim list}
+    post:
+      operationId: createClaim
+      summary: Submit a new expense claim for approval
+      responses:
+        '201': {description: Claim created}
+        '422': {description: Validation failed}
+  /api/v1/claims/{claimId}:
+    get:
+      operationId: getClaim
+      summary: Fetch one claim's detail
+      parameters:
+        - {$ref: '#/components/parameters/ClaimId'}
+      responses:
+        '200': {description: Claim detail}
+        '404': {description: Not found}
+  /api/v1/claims/{claimId}/receipts:
+    post:
+      operationId: uploadReceipt
+      summary: Attach a receipt image to a claim
+      parameters:
+        - {$ref: '#/components/parameters/ClaimId'}
+      responses:
+        '200': {description: Receipt stored}
+  /api/v1/claims/{claimId}/approve:
+    post:
+      operationId: approveClaim
+      summary: Approve a pending claim (manager role)
+      parameters:
+        - {$ref: '#/components/parameters/ClaimId'}
+      responses:
+        '200': {description: Claim approved}
+        '409': {description: Invalid state transition}
+  /api/v1/claims/{claimId}/reject:
+    post:
+      operationId: rejectClaim
+      summary: Reject a pending claim with a reason (manager role)
+      parameters:
+        - {$ref: '#/components/parameters/ClaimId'}
+      responses:
+        '200': {description: Claim rejected}
+        '422': {description: Invalid transition}
+  /api/v1/claims/{claimId}/escalate:
+    post:
+      operationId: escalateClaim
+      summary: Escalate a claim above the direct-approval limit to finance (manager role)
+      parameters:
+        - {$ref: '#/components/parameters/ClaimId'}
+      responses:
+        '200': {description: Claim escalated}
+  /api/v1/reimbursements/export:
+    post:
+      operationId: exportReimbursements
+      summary: Export approved reimbursements for payroll (finance_admin role)
+      responses:
+        '200': {description: CSV export generated}
+  /api/v1/integrations/payroll/status:
+    get:
+      operationId: getPayrollStatus
+      summary: Check the Acme Payroll integration health
+      responses:
+        '200': {description: Integration status}
+components:
+  parameters:
+    ClaimId:
+      name: claimId
+      in: path
+      required: true
+      schema: {type: string, format: uuid}
