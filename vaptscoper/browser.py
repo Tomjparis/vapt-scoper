@@ -362,10 +362,18 @@ class Session:
 
 
 def _launch(p, headless: bool, proxy: str | None = None):
+    """Prefer, in order: VAPTSCOPER_CHROMIUM_PATH (a browser already on the
+    machine, e.g. a host's chromium-headless-shell, so nothing extra needs
+    installing), then Chrome, then Playwright's own bundled Chromium."""
     from playwright.sync_api import Error
     problem = ""
     extra = {"proxy": {"server": proxy}} if proxy else {}
-    for options in ({"channel": "chrome"}, {}):
+    attempts = []
+    external = os.environ.get("VAPTSCOPER_CHROMIUM_PATH")
+    if external:
+        attempts.append({"executable_path": external})
+    attempts += [{"channel": "chrome"}, {}]
+    for options in attempts:
         try:
             return p.chromium.launch(headless=headless, **options, **extra)
         except Error as exc:
